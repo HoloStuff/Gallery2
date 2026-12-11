@@ -1,0 +1,134 @@
+plugins {
+    id 'com.android.application' version '8.13.2'
+}
+
+def sdkDir = android.sdkDirectory
+def buildToolsDir = new File(sdkDir, 'build-tools/35.0.0')
+def rsOutJava = file("${buildDir}/generated/rs/java")
+def rsOutRes = file("${buildDir}/generated/rs/res")
+
+android {
+    namespace 'com.android.gallery3d'
+    compileSdk 25
+    buildToolsVersion '35.0.0'
+    ndkVersion System.getenv('ANDROID_NDK_VERSION') ?: '30.0.16248370'
+    useLibrary 'org.apache.http.legacy'
+
+    defaultConfig {
+        applicationId 'com.android.gallery3d.kitkat'
+        minSdk 21
+        targetSdk 22
+        versionCode 40030
+        versionName '1.1.40030'
+
+        externalNativeBuild {
+            ndkBuild {
+                arguments 'APP_STL:=c++_static'
+            }
+        }
+    }
+
+    buildFeatures {
+        buildConfig true
+        renderScript false
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    sourceSets {
+        main {
+            manifest.srcFile 'AndroidManifest.xml'
+            java.srcDirs = ['src', 'src_pd', 'gallerycommon/src', rsOutJava]
+            res.srcDirs = ['res', rsOutRes]
+            jniLibs.srcDirs = [new File(buildToolsDir, 'renderscript/lib/packaged')]
+        }
+    }
+
+    externalNativeBuild {
+        ndkBuild {
+            path 'jni/Android.mk'
+        }
+    }
+
+    signingConfigs {
+        release {
+            def ksPath = System.getenv("KEYSTORE_PATH")
+            if (ksPath != null && !ksPath.isEmpty()) {
+                storeFile file(ksPath)
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias System.getenv("KEY_ALIAS")
+                keyPassword System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (signingConfigs.release.storeFile != null) {
+                signingConfig signingConfigs.release
+            }
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard.flags'
+        }
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+tasks.register('compileGalleryRenderScript', Exec) {
+    def rsFiles = fileTree('src') { include '**/*.rs' }.files.collect { it.absolutePath }.sort()
+    inputs.files(rsFiles)
+    outputs.dirs(rsOutJava, rsOutRes)
+
+    doFirst {
+        rsOutJava.mkdirs()
+        new File(rsOutRes, 'raw').mkdirs()
+
+        def ldPaths = [new File(buildToolsDir, 'lib64').absolutePath]
+        def ncurses6 = new File('/usr/lib/x86_64-linux-gnu/libncurses.so.6')
+        def tinfo6 = new File('/usr/lib/x86_64-linux-gnu/libtinfo.so.6')
+        def ncurses5 = new File('/usr/lib/x86_64-linux-gnu/libncurses.so.5')
+        if (!ncurses5.exists() && ncurses6.exists() && tinfo6.exists()) {
+            def compatDir = file("${buildDir}/tmp/ncurses5-compat")
+            compatDir.mkdirs()
+            def linkN = java.nio.file.Paths.get(compatDir.absolutePath, 'libncurses.so.5')
+            def linkT = java.nio.file.Paths.get(compatDir.absolutePath, 'libtinfo.so.5')
+            java.nio.file.Files.deleteIfExists(linkN)
+            java.nio.file.Files.deleteIfExists(linkT)
+            java.nio.file.Files.createSymbolicLink(linkN, ncurses6.toPath())
+            java.nio.file.Files.createSymbolicLink(linkT, tinfo6.toPath())
+            ldPaths << compatDir.absolutePath
+        }
+        environment 'LD_LIBRARY_PATH', ldPaths.join(':')
+
+        commandLine([
+            new File(buildToolsDir, 'llvm-rs-cc').absolutePath,
+            '-I', new File(buildToolsDir, 'renderscript/include').absolutePath,
+            '-I', new File(buildToolsDir, 'renderscript/clang-include').absolutePath,
+            '-rs-package-name=android.support.v8.renderscript',
+            '-p', rsOutJava.absolutePath,
+            '-target-api', '18',
+            '-O', '3',
+            '-o', new File(rsOutRes, 'raw').absolutePath
+        ] + rsFiles)
+    }
+}
+
+tasks.configureEach { task ->
+    if (task.name == 'preBuild') {
+        task.dependsOn('compileGalleryRenderScript')
+    }
+}
+
+dependencies {
+    implementation files(new File(buildToolsDir, 'renderscript/lib/renderscript-v8.jar'))
+    implementation 'com.android.support:support-v13:25.4.0'
+    implementation 'com.adobe.xmp:xmpcore:5.1.3'
+    implementation 'com.googlecode.mp4parser:isoparser:1.0-RC-27'
+}

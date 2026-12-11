@@ -9,3 +9,7 @@ libs/
 gen/
 .idea/
 project.properties
+local.properties
+.gradle/
+build/
+.cxx/

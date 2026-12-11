@@ -83,7 +83,7 @@ public class VideoUtils {
         File dst = dstFileInfo.mFile;
         File src = new File(filePath);
         RandomAccessFile randomAccessFile = new RandomAccessFile(src, "r");
-        Movie movie = MovieCreator.build(randomAccessFile.getChannel());
+        Movie movie = MovieCreator.build(src.getAbsolutePath());
 
         // remove all tracks we will create new tracks from the old
         List<Track> tracks = movie.getTracks();
@@ -104,10 +104,10 @@ public class VideoUtils {
             dst.createNewFile();
         }
 
-        IsoFile out = new DefaultMp4Builder().build(movie);
+        com.coremedia.iso.boxes.Container out = new DefaultMp4Builder().build(movie);
         FileOutputStream fos = new FileOutputStream(dst);
         FileChannel fc = fos.getChannel();
-        out.getBox(fc); // This one build up the memory.
+        out.writeContainer(fc); // This one build up the memory.
 
         fc.close();
         fos.close();
@@ -230,7 +230,7 @@ public class VideoUtils {
     private static void trimUsingMp4Parser(File src, File dst, int startMs, int endMs)
             throws FileNotFoundException, IOException {
         RandomAccessFile randomAccessFile = new RandomAccessFile(src, "r");
-        Movie movie = MovieCreator.build(randomAccessFile.getChannel());
+        Movie movie = MovieCreator.build(src.getAbsolutePath());
 
         // remove all tracks we will create new tracks from the old
         List<Track> tracks = movie.getTracks();
